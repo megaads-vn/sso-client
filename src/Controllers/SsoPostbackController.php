@@ -18,6 +18,10 @@ class SsoPostbackController extends BaseController
         $retval = [
             'status' => 'fail'
         ];
+        if ( ! $this->isAllowedSource() ) {
+            \Log::warning('sso postback denied from ' . $this->clientIp());
+            return \Response::json(['status' => 'fail', 'message' => 'Forbidden'], 403);
+        }
         $configUserTable = $this->config['user_table'];
         $configTableColumn = $this->config['user_account_column'];
         if ( ! $this->config['debug'] ) {
@@ -40,7 +44,7 @@ class SsoPostbackController extends BaseController
             $active = Input::get("active");
             $username = Input::get("username");
             $privateKey = Input::get('private_key');
-            $user = DB::table($configUserTable)->whereRaw("replace(`email`, '.', '') = replace('$email', '.', '')")->first();
+            $user = DB::table($configUserTable)->whereRaw("replace(`email`, '.', '') = replace(?, '.', '')", [(string) $email])->first();
 
             if (!$user) {
                 $retval['msg'] = "Email doesn't exist.";
@@ -70,10 +74,10 @@ class SsoPostbackController extends BaseController
                 }
             } else {
                 $status = $active ? $this->config['active_status'] : $this->config['inactive_status'];
-                DB::table($configUserTable)->whereRaw("replace(`email`, '.', '') = replace('$email', '.', '')")
+                DB::table($configUserTable)->whereRaw("replace(`email`, '.', '') = replace(?, '.', '')", [(string) $email])
                     ->update(['status' => $status, 'private_key' => $privateKey]);
                 if ($status !== $this->config['active_status']) {
-                    DB::table($configUserTable)->whereRaw("replace(`email`, '.', '') = replace('$email', '.', '')")
+                    DB::table($configUserTable)->whereRaw("replace(`email`, '.', '') = replace(?, '.', '')", [(string) $email])
                         ->update(['token' => ""]);
                 }
                 $retval['status'] = 'successful';
@@ -83,6 +87,32 @@ class SsoPostbackController extends BaseController
 
         return \Response::json($retval);
     }
+
+    /**
+     * Chỉ nhận postback từ máy Megaads ID. Danh sách IP lấy ở config sso.post_back.allowed_ips
+     * (mặc định 35.240.254.169). Sau Cloudflare: chỉ tin CF-Connecting-IP khi kết nối đến từ dải Cloudflare.
+     */
+    private function isAllowedSource() {
+        $allowed = isset($this->config['allowed_ips']) ? (array) $this->config['allowed_ips'] : ['35.240.254.169'];
+        return in_array($this->clientIp(), $allowed, true);
+    }
+
+    private function clientIp() {
+        $remote = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+        $cf = isset($_SERVER['HTTP_CF_CONNECTING_IP']) ? trim($_SERVER['HTTP_CF_CONNECTING_IP']) : '';
+        if ($cf !== '' && \Symfony\Component\HttpFoundation\IpUtils::checkIp($remote, self::CLOUDFLARE_RANGES)) {
+            return $cf;
+        }
+        return $remote;
+    }
+
+    const CLOUDFLARE_RANGES = [
+        '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+        '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+        '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+        '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+        '2a06:98c0::/29', '2c0f:f248::/32',
+    ];
 
     private function buildInsertData($tableColumns, $requestData = []) {
         unset($tableColumns[0]);

@@ -114,6 +114,8 @@ return [
 
     'post_back' => [
         'debug' => 'true', // If debug == true. Ignore check DNS
+        // Only accept postback from Megaads ID. CF-Connecting-IP is trusted only when REMOTE_ADDR is a Cloudflare IP.
+        'allowed_ips' => ['35.240.254.169'],
         'user_table' => 'users',
         'user_account_column' => 'email',
         'active_status' => 'active',
